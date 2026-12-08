@@ -1,6 +1,7 @@
 package com.example.chestrisk;
 
 import com.example.chestrisk.network.SpinChestPayload;
+import com.example.chestrisk.network.SpinResultPayload;
 import com.example.chestrisk.server.ChestLootManager;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -21,6 +22,11 @@ public class ChestRiskMod {
             SpinChestPayload.TYPE,
             SpinChestPayload.STREAM_CODEC,
             ChestLootManager::handleSpinRequest
+        );
+        registrar.playToClient(
+            SpinResultPayload.TYPE,
+            SpinResultPayload.STREAM_CODEC,
+            SpinResultPayload::handleClient
         );
     }
 }
