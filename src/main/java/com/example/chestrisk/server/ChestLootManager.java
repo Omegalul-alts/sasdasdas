@@ -179,26 +179,30 @@ else if (m < 20) { put(c, new ItemStack(Items.DIAMOND, Math.min(64, 4 + m)), r);
 else { put(c, new ItemStack(Items.DIAMOND_BLOCK, Math.min(32, 2 + m / 6)), r); put(c, new ItemStack(Items.NETHERITE_INGOT, Math.min(32, 1 + m / 10)), r); put(c, new ItemStack(Items.TOTEM_OF_UNDYING, 1), r); }
 }
 }
-private static void spawnHologram(ServerLevel level, BlockPos pos, int mult) {
-Display.TextDisplay display = new Display.TextDisplay(EntityType.TEXT_DISPLAY, level);
-display.setPos(pos.getX() + 0.5, pos.getY() + 1.45, pos.getZ() + 0.5);
-ChatFormatting color = switch (mult) {
-case 0 -> ChatFormatting.RED;
-case 2, 4 -> ChatFormatting.GREEN;
-case 8, 15 -> ChatFormatting.AQUA;
-case 20, 50 -> ChatFormatting.LIGHT_PURPLE;
-default -> ChatFormatting.GOLD;
-};
-String label = mult == 0 ? "💀 x0 (СГОРЕЛО!)" : "✨ ВЫПАЛО x" + mult + " ✨";
-display.setText(Component.literal(label).withStyle(color, ChatFormatting.BOLD));
-display.setBillboardConstraints(Display.BillboardConstraints.CENTER);
-level.addFreshEntity(display);
-SCHEDULER.schedule(() -> level.getServer().execute(display::discard), 4500, TimeUnit.MILLISECONDS);
-}
-private static void put(ChestBlockEntity chest, ItemStack stack, RandomSource rand) {
-for (int attempts = 0; attempts < 27; attempts++) {
-int slot = rand.nextInt(chest.getContainerSize());
-if (chest.getItem(slot).isEmpty()) { chest.setItem(slot, stack); return; }
-}
-}
-}
+    private static void spawnHologram(ServerLevel level, BlockPos pos, int mult) {
+        String color = switch (mult) {
+            case 0 -> "red";
+            case 2, 4 -> "green";
+            case 8, 15 -> "aqua";
+            case 20, 50 -> "light_purple";
+            default -> "gold";
+        };
+        String label = mult == 0 ? "x0 (СГОРЕЛО!)" : "ВЫПАЛО x" + mult + "!";
+        String tag = "chestrisk_" + pos.getX() + "_" + pos.getY() + "_" + pos.getZ();
+        double x = pos.getX() + 0.5;
+        double y = pos.getY() + 1.45;
+        double z = pos.getZ() + 0.5;
+
+        String cmd = String.format(java.util.Locale.ROOT,
+            "summon minecraft:text_display %.2f %.2f %.2f {billboard:\"center\",Tags:[\"%s\"],text:'{\"text\":\"%s\",\"color\":\"%s\",\"bold\":true}'}",
+            x, y, z, tag, label, color
+        );
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withSuppressedOutput(), cmd);
+
+        SCHEDULER.schedule(() -> level.getServer().execute(() ->
+            level.getServer().getCommands().performPrefixedCommand(
+                level.getServer().createCommandSourceStack().withSuppressedOutput(),
+                "kill @e[type=minecraft:text_display,tag=" + tag + "]"
+            )
+        ), 4500, TimeUnit.MILLISECONDS);
+    }
