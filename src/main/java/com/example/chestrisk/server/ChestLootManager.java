@@ -34,7 +34,6 @@ public class ChestLootManager {
 
     private static final ScheduledExecutorService SCHEDULER = Executors.newSingleThreadScheduledExecutor();
     private static final Set<BlockPos> ACTIVE_CHESTS = ConcurrentHashMap.newKeySet();
-
     private static final Item[] GOOD_FOOD = {
         Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.GOLDEN_CARROT, Items.COOKED_MUTTON, Items.PUMPKIN_PIE
     };
@@ -44,27 +43,18 @@ public class ChestLootManager {
             if (!(context.player() instanceof ServerPlayer player)) return;
             if (!(player.level() instanceof ServerLevel level)) return;
             BlockPos pos = payload.pos();
-
-            if (ACTIVE_CHESTS.contains(pos)) return;
-            if (!(level.getBlockEntity(pos) instanceof ChestBlockEntity chest)) return;
+            if (ACTIVE_CHESTS.contains(pos) || !(level.getBlockEntity(pos) instanceof ChestBlockEntity chest)) return;
 
             List<ItemStack> initialItems = new ArrayList<>();
             for (int i = 0; i < chest.getContainerSize(); i++) {
-                ItemStack stack = chest.getItem(i);
-                if (!stack.isEmpty()) {
-                    initialItems.add(stack.copy());
-                }
+                if (!chest.getItem(i).isEmpty()) initialItems.add(chest.getItem(i).copy());
             }
-
             if (initialItems.isEmpty()) return;
 
             ACTIVE_CHESTS.add(pos);
             int multiplier = rollMultiplier(level.getRandom());
-
-            // Отправляем выпавший X клиенту для точной остановки ползунка
             PacketDistributor.sendToPlayer(player, new SpinResultPayload(pos, multiplier));
 
-            // Звук трещотки рулетки от сундука (5 секунд)
             int[] tickDelays = {150, 300, 450, 600, 750, 900, 1100, 1300, 1500, 1750, 2000, 2300, 2650, 3050, 3500, 4000, 4550};
             for (int i = 0; i < tickDelays.length; i++) {
                 final float pitch = 0.8f + (i / (float) tickDelays.length) * 0.9f;
@@ -73,31 +63,28 @@ public class ChestLootManager {
                 ), tickDelays[i], TimeUnit.MILLISECONDS);
             }
 
-            // Начисление награды ровно через 5 секунд
-            SCHEDULER.schedule(() -> {
-                level.getServer().execute(() -> {
-                    try {
-                        if (level.getBlockEntity(pos) instanceof ChestBlockEntity targetChest) {
-                            applyReward(level, targetChest, pos, initialItems, multiplier);
-                        }
-                    } finally {
-                        ACTIVE_CHESTS.remove(pos);
+            SCHEDULER.schedule(() -> level.getServer().execute(() -> {
+                try {
+                    if (level.getBlockEntity(pos) instanceof ChestBlockEntity targetChest) {
+                        applyReward(level, targetChest, pos, initialItems, multiplier);
                     }
-                });
-            }, 5000, TimeUnit.MILLISECONDS);
+                } finally {
+                    ACTIVE_CHESTS.remove(pos);
+                }
+            }), 5000, TimeUnit.MILLISECONDS);
         });
     }
 
     private static int rollMultiplier(RandomSource random) {
         int roll = random.nextInt(1000);
-        if (roll < 60)  return 0;   // 6.0%  — редкий проигрыш
+        if (roll < 60)  return 0;   // 6.0%
         if (roll < 390) return 2;   // 33.0%
         if (roll < 640) return 4;   // 25.0%
         if (roll < 810) return 8;   // 17.0%
         if (roll < 910) return 15;  // 10.0%
         if (roll < 965) return 20;  // 5.5%
         if (roll < 990) return 50;  // 2.5%
-        return 100;                 // 1.0%  — джекпот!
+        return 100;                 // 1.0%
     }
 
     private static void applyReward(ServerLevel level, ChestBlockEntity chest, BlockPos pos, List<ItemStack> oldItems, int mult) {
@@ -106,7 +93,6 @@ public class ChestLootManager {
 
         if (mult == 0) {
             level.sendParticles(ParticleTypes.LARGE_SMOKE, pos.getX() + 0.5, pos.getY() + 1.1, pos.getZ() + 0.5, 30, 0.35, 0.35, 0.35, 0.04);
-            // Мемный «грустный тромбон»
             float[] sadNotes = {0.75f, 0.70f, 0.66f, 0.55f};
             for (int i = 0; i < sadNotes.length; i++) {
                 final float pitch = sadNotes[i];
@@ -118,29 +104,27 @@ public class ChestLootManager {
         }
 
         RandomSource rand = level.getRandom();
-
-        // 1. Умножаем исходные предметы и запускаем эволюцию ценности для каждого из них
         for (ItemStack original : oldItems) {
-            int totalAmount = Math.min(64, original.getCount() * Math.max(1, mult / 2));
             ItemStack copy = original.copy();
-            copy.setCount(totalAmount);
-            placeInRandomSlot(chest, copy, rand);
-
-            evolveItemCategory(chest, original, mult, rand);
+            copy.setCount(Math.min(64, original.getCount() * Math.max(1, mult / 2)));
+            put(chest, copy, rand);
+            evolve(chest, original, mult, rand);
         }
 
-        // 2. Всегда добавляем сытную качественную еду (стейки, золотая морковь, золотые яблоки)
         Item food = mult >= 20 ? Items.GOLDEN_APPLE : GOOD_FOOD[rand.nextInt(GOOD_FOOD.length)];
-        int foodAmount = Math.min(64, 6 + mult + rand.nextInt(8));
-        placeInRandomSlot(chest, new ItemStack(food, foodAmount), rand);
+        put(chest, new ItemStack(food, Math.min(64, 6 + mult + rand.nextInt(8))), rand);
 
-        // 3. Общий бонусный фонд полезных вещей в зависимости от выпавшего X
-        addUniversalTierBonus(chest, mult, rand);
+        if (mult >= 4) put(chest, new ItemStack(Items.EXPERIENCE_BOTTLE, Math.min(64, mult * 2)), rand);
+        if (mult >= 15) {
+            put(chest, new ItemStack(Items.ENDER_PEARL, 16), rand);
+            put(chest, new ItemStack(Items.SHULKER_BOX, 1), rand);
+        }
+        if (mult >= 50) {
+            put(chest, new ItemStack(Items.NETHERITE_BLOCK, Math.min(16, mult / 25)), rand);
+            put(chest, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, Math.min(16, mult / 12)), rand);
+        }
 
-        // 4. Взрыв фейерверка и победный звук
-        FireworkRocketEntity firework = new FireworkRocketEntity(level, pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5, new ItemStack(Items.FIREWORK_ROCKET));
-        level.addFreshEntity(firework);
-
+        level.addFreshEntity(new FireworkRocketEntity(level, pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5, new ItemStack(Items.FIREWORK_ROCKET)));
         if (mult >= 15) {
             level.playSound(null, pos, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.BLOCKS, 1.0f, 1.0f);
             level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, pos.getX() + 0.5, pos.getY() + 1.3, pos.getZ() + 0.5, 45, 0.5, 0.5, 0.5, 0.25);
@@ -150,41 +134,71 @@ public class ChestLootManager {
         }
     }
 
-    private static void evolveItemCategory(ChestBlockEntity chest, ItemStack stack, int mult, RandomSource rand) {
-        Item item = stack.getItem();
-
-        // КАТЕГОРИЯ 1: Земля, песок, гравий -> Дерево, природа, золотые яблоки
-        if (item == Items.DIRT || item == Items.GRASS_BLOCK || item == Items.COARSE_DIRT || item == Items.SAND || item == Items.GRAVEL) {
-            placeInRandomSlot(chest, new ItemStack(Items.OAK_LOG, Math.min(64, 12 + mult * 2)), rand);
-            placeInRandomSlot(chest, new ItemStack(Items.OAK_SAPLING, Math.min(64, 6 + mult)), rand);
-            placeInRandomSlot(chest, new ItemStack(Items.BONE_MEAL, Math.min(64, 12 + mult * 2)), rand);
-            if (mult >= 8) {
-                placeInRandomSlot(chest, new ItemStack(Items.MOSS_BLOCK, Math.min(64, 16 + mult)), rand);
-                placeInRandomSlot(chest, new ItemStack(Items.GOLDEN_APPLE, Math.min(32, 1 + mult / 8)), rand);
-            }
-            if (mult >= 20) {
-                placeInRandomSlot(chest, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, Math.min(16, 1 + mult / 20)), rand);
-                placeInRandomSlot(chest, new ItemStack(Items.HEART_OF_THE_SEA, 1), rand);
-            }
-        }
-        // КАТЕГОРИЯ 2: Булыжник и камень -> Кирпичи, редстоун, обсидиан, маяки
-        else if (item == Items.COBBLESTONE || item == Items.STONE || item == Items.COBBLED_DEEPSLATE || item == Items.ANDESITE || item == Items.GRANITE) {
-            placeInRandomSlot(chest, new ItemStack(Items.STONE_BRICKS, Math.min(64, 24 + mult * 2)), rand);
-            placeInRandomSlot(chest, new ItemStack(Items.REDSTONE_BLOCK, Math.min(64, 2 + mult / 2)), rand);
-            if (mult >= 8) {
-                placeInRandomSlot(chest, new ItemStack(Items.OBSIDIAN, Math.min(64, 8 + mult)), rand);
-                placeInRandomSlot(chest, new ItemStack(Items.TNT, Math.min(64, 4 + mult)), rand);
-                placeInRandomSlot(chest, new ItemStack(Items.DIAMOND_PICKAXE, 1), rand);
-            }
-            if (mult >= 20) {
-                placeInRandomSlot(chest, new ItemStack(Items.BEACON, 1), rand);
-                placeInRandomSlot(chest, new ItemStack(Items.SHULKER_BOX, Math.min(8, 1 + mult / 25)), rand);
-            }
-        }
-        // КАТЕГОРИЯ 3: Дерево, доски, бумага -> Книги, опыт, магия и артефакты
-        else if (stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS) || item == Items.STICK || item == Items.BOOK || item == Items.PAPER) {
-            placeInRandomSlot(chest, new ItemStack(Items.BOOKSHELF, Math.min(64, 4 + mult)), rand);
-            placeInRandomSlot(chest, new ItemStack(Items.EXPERIENCE_BOTTLE, Math.min(64, 8 + mult * 2)), rand);
-            placeInRandomSlot(chest, new ItemStack(Items.LAPIS_BLOCK, Math.min(64, 2 + mult / 2)), rand);
-            if (mult >= 8) {
-                placeInRandomSlot(chest, new ItemStack(Items.ENCHANTING_TABLE, 1), rand);
+    private static void evolve(ChestBlockEntity c, ItemStack s, int m, RandomSource r) {
+        Item it = s.getItem();
+        if (it == Items.DIRT || it == Items.GRASS_BLOCK || it == Items.COARSE_DIRT || it == Items.SAND || it == Items.GRAVEL) {
+            put(c, new ItemStack(Items.OAK_LOG, Math.min(64, 12 + m * 2)), r);
+            put(c, new ItemStack(Items.OAK_SAPLING, Math.min(64, 6 + m)), r);
+            put(c, new ItemStack(Items.BONE_MEAL, Math.min(64, 12 + m * 2)), r);
+            if (m >= 8) put(c, new ItemStack(Items.GOLDEN_APPLE, Math.min(32, 1 + m / 8)), r);
+            if (m >= 20) put(c, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, Math.min(16, 1 + m / 20)), r);
+        } else if (it == Items.COBBLESTONE || it == Items.STONE || it == Items.COBBLED_DEEPSLATE || it == Items.ANDESITE) {
+            put(c, new ItemStack(Items.STONE_BRICKS, Math.min(64, 24 + m * 2)), r);
+            put(c, new ItemStack(Items.REDSTONE_BLOCK, Math.min(64, 2 + m / 2)), r);
+            if (m >= 8) { put(c, new ItemStack(Items.OBSIDIAN, Math.min(64, 8 + m)), r); put(c, new ItemStack(Items.DIAMOND_PICKAXE, 1), r); }
+            if (m >= 20) put(c, new ItemStack(Items.BEACON, 1), r);
+        } else if (s.is(ItemTags.LOGS) || s.is(ItemTags.PLANKS) || it == Items.STICK || it == Items.BOOK || it == Items.PAPER) {
+            put(c, new ItemStack(Items.BOOKSHELF, Math.min(64, 4 + m)), r);
+            put(c, new ItemStack(Items.LAPIS_BLOCK, Math.min(64, 2 + m / 2)), r);
+            if (m >= 8) { put(c, new ItemStack(Items.ENCHANTING_TABLE, 1), r); put(c, new ItemStack(Items.ANVIL, 1), r); }
+            if (m >= 20) { put(c, new ItemStack(Items.TOTEM_OF_UNDYING, 1), r); put(c, new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, Math.min(8, 1 + m / 25)), r); }
+        } else if (it == Items.COAL || it == Items.CHARCOAL || it == Items.COPPER_INGOT || it == Items.RAW_COPPER) {
+            put(c, new ItemStack(Items.IRON_INGOT, Math.min(64, 8 + m * 2)), r);
+            put(c, new ItemStack(Items.GOLD_INGOT, Math.min(64, 4 + m)), r);
+            if (m >= 8) put(c, new ItemStack(Items.DIAMOND, Math.min(64, 2 + m / 2)), r);
+            if (m >= 20) put(c, new ItemStack(Items.DIAMOND_BLOCK, Math.min(32, 1 + m / 8)), r);
+        } else if (it == Items.IRON_INGOT || it == Items.RAW_IRON || it == Items.IRON_BLOCK || it == Items.GOLD_INGOT || it == Items.GOLD_BLOCK) {
+            put(c, new ItemStack(Items.IRON_BLOCK, Math.min(64, 3 + m / 2)), r);
+            put(c, new ItemStack(Items.DIAMOND, Math.min(64, 3 + m)), r);
+            if (m >= 8) { put(c, new ItemStack(Items.DIAMOND_BLOCK, Math.min(64, 1 + m / 4)), r); put(c, new ItemStack(Items.DIAMOND_CHESTPLATE, 1), r); put(c, new ItemStack(Items.DIAMOND_SWORD, 1), r); }
+            if (m >= 20) { put(c, new ItemStack(Items.ANCIENT_DEBRIS, Math.min(64, 2 + m / 5)), r); put(c, new ItemStack(Items.NETHERITE_INGOT, Math.min(32, 1 + m / 10)), r); }
+        } else if (it == Items.DIAMOND || it == Items.DIAMOND_BLOCK || it == Items.EMERALD || it == Items.EMERALD_BLOCK) {
+            put(c, new ItemStack(Items.DIAMOND_BLOCK, Math.min(64, 2 + m / 3)), r);
+            put(c, new ItemStack(Items.GOLDEN_APPLE, Math.min(64, 2 + m / 4)), r);
+if (m >= 8) { put(c, new ItemStack(Items.ANCIENT_DEBRIS, Math.min(64, 4 + m / 2)), r); put(c, new ItemStack(Items.NETHERITE_INGOT, Math.min(64, 2 + m / 4)), r); put(c, new ItemStack(Items.NETHERITE_CHESTPLATE, 1), r); }
+if (m >= 20) { put(c, new ItemStack(Items.NETHERITE_BLOCK, Math.min(32, 1 + m / 12)), r); put(c, new ItemStack(Items.ELYTRA, 1), r); put(c, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, Math.min(32, 2 + m / 10)), r); }
+if (m >= 50) { put(c, new ItemStack(Items.NETHER_STAR, Math.min(16, 1 + m / 25)), r); put(c, new ItemStack(Items.TOTEM_OF_UNDYING, 1), r); }
+} else if (it == Items.ROTTEN_FLESH || it == Items.BONE || it == Items.STRING || it == Items.GUNPOWDER || it == Items.SPIDER_EYE) {
+put(c, new ItemStack(Items.ENDER_PEARL, Math.min(16, 4 + m / 2)), r);
+put(c, new ItemStack(Items.BLAZE_ROD, Math.min(64, 2 + m / 2)), r);
+if (m >= 8) { put(c, new ItemStack(Items.ENDER_EYE, Math.min(64, 4 + m / 2)), r); put(c, new ItemStack(Items.TOTEM_OF_UNDYING, 1), r); }
+if (m >= 20) { put(c, new ItemStack(Items.WITHER_SKELETON_SKULL, Math.min(9, 1 + m / 15)), r); put(c, new ItemStack(Items.NETHER_STAR, 1), r); }
+} else {
+if (m < 8) { put(c, new ItemStack(Items.IRON_BLOCK, Math.min(64, 2 + m)), r); put(c, new ItemStack(Items.ENDER_PEARL, Math.min(16, 4 + m)), r); }
+else if (m < 20) { put(c, new ItemStack(Items.DIAMOND, Math.min(64, 4 + m)), r); put(c, new ItemStack(Items.GOLDEN_APPLE, Math.min(32, 2 + m / 4)), r); }
+else { put(c, new ItemStack(Items.DIAMOND_BLOCK, Math.min(32, 2 + m / 6)), r); put(c, new ItemStack(Items.NETHERITE_INGOT, Math.min(32, 1 + m / 10)), r); put(c, new ItemStack(Items.TOTEM_OF_UNDYING, 1), r); }
+}
+}
+private static void spawnHologram(ServerLevel level, BlockPos pos, int mult) {
+Display.TextDisplay display = new Display.TextDisplay(EntityType.TEXT_DISPLAY, level);
+display.setPos(pos.getX() + 0.5, pos.getY() + 1.45, pos.getZ() + 0.5);
+ChatFormatting color = switch (mult) {
+case 0 -> ChatFormatting.RED;
+case 2, 4 -> ChatFormatting.GREEN;
+case 8, 15 -> ChatFormatting.AQUA;
+case 20, 50 -> ChatFormatting.LIGHT_PURPLE;
+default -> ChatFormatting.GOLD;
+};
+String label = mult == 0 ? "💀 x0 (СГОРЕЛО!)" : "✨ ВЫПАЛО x" + mult + " ✨";
+display.setText(Component.literal(label).withStyle(color, ChatFormatting.BOLD));
+display.setBillboardConstraints(Display.BillboardConstraints.CENTER);
+level.addFreshEntity(display);
+SCHEDULER.schedule(() -> level.getServer().execute(display::discard), 4500, TimeUnit.MILLISECONDS);
+}
+private static void put(ChestBlockEntity chest, ItemStack stack, RandomSource rand) {
+for (int attempts = 0; attempts < 27; attempts++) {
+int slot = rand.nextInt(chest.getContainerSize());
+if (chest.getItem(slot).isEmpty()) { chest.setItem(slot, stack); return; }
+}
+}
+}
