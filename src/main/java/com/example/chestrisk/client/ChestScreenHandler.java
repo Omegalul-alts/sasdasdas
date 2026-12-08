@@ -58,7 +58,6 @@ public class ChestScreenHandler {
             int panelX = guiLeft + xSize + 5;
             int panelW = 54;
 
-            // Невидимая кликабельная зона поверх нашей красивой кнопки
             Button hitZone = Button.builder(Component.empty(), btn -> {
                 if (!isSpinning && Minecraft.getInstance().hitResult instanceof BlockHitResult hit) {
                     buttonPressUntil = System.currentTimeMillis() + 150;
@@ -73,126 +72,94 @@ public class ChestScreenHandler {
 
     @SubscribeEvent
     public static void onScreenRender(ScreenEvent.Render.Post event) {
-        if (event.getScreen() instanceof ContainerScreen screen) {
-            GuiGraphicsExtractor graphics = event.getGuiGraphics();
-            int rows = screen.getMenu().getRowCount();
-            int xSize = 176;
-            int ySize = 114 + rows * 18;
-            int guiLeft = (screen.width - xSize) / 2;
-            int guiTop = (screen.height - ySize) / 2;
+        if (!(event.getScreen() instanceof ContainerScreen screen)) return;
 
-            int panelX = guiLeft + xSize + 5;
-            int panelY = guiTop;
-            int panelW = 54;
-            int panelH = ySize;
-            long time = System.currentTimeMillis();
-
-            // 1. Строгая чёрная обводка панели + тонкий внутренний блик
-            graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xFF0A0A0D);
-            graphics.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + panelH - 1, 0xFF6A2C91);
-
-            // 2. Яркий цветной градиентный фон внутри панели (от глубокого сине-фиолетового к сочному малиново-пурпурному)
-            int innerH = panelH - 4;
-            for (int y = 0; y < innerH; y++) {
-                float t = y / (float) Math.max(1, innerH - 1);
-                int rowColor = lerpColor(0xFF2B1055, 0xFF751968, t);
-                graphics.fill(panelX + 2, panelY + 2 + y, panelX + panelW - 2, panelY + 3 + y, rowColor);
-            }
-
-            // 3. Вертикальная шкала рулетки
-            int barX = panelX + 10;
-            int barTop = panelY + 9;
-            int barBottom = panelY + panelH - 30;
-            int barHeight = barBottom - barTop;
-            graphics.fill(barX, barTop, barX + 4, barBottom, 0xCC120624);
-
-            for (int i = 0; i < MULTIPLIERS.length; i++) {
-                float ratio = i / (float) (MULTIPLIERS.length - 1);
-                int textY = barTop + (int) (ratio * (barHeight - 8));
-                int color = i == 0 ? 0xFFFFD700 : (i == MULTIPLIERS.length - 1 ? 0xFFFF6B6B : 0xFFFFFFFF);
-                graphics.text(Minecraft.getInstance().font, MULTIPLIERS[i], barX + 8, textY, color, true);
-            }
-
-            // 4. Плавное движение ползунка с остановкой строго на выпавшем X
-            if (isSpinning) {
-                long elapsed = time - spinStartTime;
-                if (elapsed < SPIN_DURATION_MS) {
-                    float t = elapsed / (float) SPIN_DURATION_MS;
-                    float damping = (float) Math.pow(1.0f - t, 2.4);
-                    float wave = (float) Math.sin(t * Math.PI * 9.0) * 0.45f * damping;
-                    float approach = 1.0f - damping;
-                    pointerY = Math.max(0f, Math.min(1f, 0.5f * (1.0f - approach) + targetPointerY * approach + wave));
-                } else {
-                    isSpinning = false;
-                    pointerY = targetPointerY;
-                    resultDisplayUntil = time + 4500;
-                }
-            }
-
-            int indicatorY = barTop + (int) (pointerY * (barHeight - 4));
-            graphics.fill(barX - 3, indicatorY - 1, barX + 7, indicatorY + 5, 0xFF000000);
-            graphics.fill(barX - 2, indicatorY, barX + 6, indicatorY + 4, 0xFF00F5FF);
-
-            // 5. Яркая заметная кнопка "ОПА" с эффектом нажатия
-            int btnX = panelX + 4;
-            int btnY = panelY + panelH - 24;
-            int btnW = panelW - 8;
-            int btnH = 19;
-            boolean pressed = time < buttonPressUntil;
-            int hoverX = event.getMouseX();
-            int hoverY = event.getMouseY();
-            boolean hovered = hoverX >= btnX && hoverX <= btnX + btnW && hoverY >= btnY && hoverY <= btnY + btnH;
-
-            int drawBtnY = pressed ? btnY + 1 : btnY;
-            if (!pressed) {
-                graphics.fill(btnX, drawBtnY + btnH, btnX + btnW, drawBtnY + btnH + 2, 0xFF1A0526);
-            }
-            // Чёрная обводка кнопки
-            graphics.fill(btnX, drawBtnY, btnX + btnW, drawBtnY + btnH, 0xFF000000);
-            // Яркая заливка кнопки (золотисто-оранжевая / ярко-розовая, чтобы сразу бросалась в глаза)
-            int btnFill = isSpinning
-                ? 0xFF3A244A
-                : (hovered ? 0xFFFFAA00 : 0xFFFF7B00);
-            int btnHighlight = isSpinning
-                ? 0xFF56396B
-                : (hovered ? 0xFFFFE066 : 0xFFFFB733);
-
-            graphics.fill(btnX + 1, drawBtnY + 1, btnX + btnW - 1, drawBtnY + btnH - 1, btnFill);
-            graphics.fill(btnX + 1, drawBtnY + 1, btnX + btnW - 1, drawBtnY + 2, btnHighlight);
-
-            var font = Minecraft.getInstance().font;
-            String btnLabel = isSpinning ? "..." : "ОПА";
-            int labelColor = isSpinning ? 0xFFB8A3C7 : 0xFFFFFFFF;
-            graphics.text(font, btnLabel, btnX + (btnW - font.width(btnLabel)) / 2, drawBtnY + (btnH - 8) / 2, labelColor, true);
-
-            // 6. Градиентный текст выпавшего X в правом верхнем углу экрана
-            if (!isSpinning && lastWonMultiplier >= 0 && time < resultDisplayUntil) {
-                String banner = "x" + lastWonMultiplier;
-                int textWidth = font.width(banner);
-                drawGradientText(graphics, banner, screen.width - textWidth - 16, 14, lastWonMultiplier, time);
-            }
-        }
-    }
-
-    private static void drawGradientText(GuiGraphicsExtractor graphics, String text, int x, int y, int mult, long time) {
+        GuiGraphicsExtractor graphics = event.getGuiGraphics();
         var font = Minecraft.getInstance().font;
-        int curX = x;
-        for (int i = 0; i < text.length(); i++) {
-            float wave = (float) Math.sin((time * 0.006) + i * 0.6) * 0.5f + 0.5f;
-            int c1 = mult == 0 ? 0xFFFF3B3B : (mult >= 50 ? 0xFFFFD700 : (mult >= 15 ? 0xFFE040FB : 0xFF00E676));
-            int c2 = mult == 0 ? 0xFF990000 : (mult >= 50 ? 0xFFFFF59D : (mult >= 15 ? 0xFF00E5FF : 0xFFB9F6CA));
-            String s = String.valueOf(text.charAt(i));
-            graphics.text(font, s, curX, y, lerpColor(c1, c2, wave), true);
-            curX += font.width(s);
-        }
-    }
+        int rows = screen.getMenu().getRowCount();
+        int xSize = 176;
+        int ySize = 114 + rows * 18;
+        int guiLeft = (screen.width - xSize) / 2;
+        int guiTop = (screen.height - ySize) / 2;
 
-    private static int lerpColor(int c1, int c2, float t) {
-        int r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
-        int r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF;
-        int r = (int) (r1 + (r2 - r1) * t);
-        int g = (int) (g1 + (g2 - g1) * t);
-        int b = (int) (b1 + (b2 - b1) * t);
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
+        int panelX = guiLeft + xSize + 5;
+        int panelY = guiTop;
+        int panelW = 54;
+        int panelH = ySize;
+        long time = System.currentTimeMillis();
+
+        // Быстрая отрисовка панели без циклов (всего 4 вызова fill вместо 160)
+        int midY = panelY + panelH / 2;
+        graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xFF0A0A0D);
+        graphics.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + panelH - 1, 0xFF6A2C91);
+        graphics.fill(panelX + 2, panelY + 2, panelX + panelW - 2, midY, 0xFF2B1055);
+        graphics.fill(panelX + 2, midY, panelX + panelW - 2, panelY + panelH - 2, 0xFF5A1662);
+
+        // Вертикальная шкала рулетки
+        int barX = panelX + 10;
+        int barTop = panelY + 9;
+        int barBottom = panelY + panelH - 30;
+        int barHeight = barBottom - barTop;
+        graphics.fill(barX, barTop, barX + 4, barBottom, 0xCC120624);
+
+        for (int i = 0; i < MULTIPLIERS.length; i++) {
+            int textY = barTop + (i * (barHeight - 8)) / (MULTIPLIERS.length - 1);
+            int color = i == 0 ? 0xFFFFD700 : (i == MULTIPLIERS.length - 1 ? 0xFFFF6B6B : 0xFFFFFFFF);
+            graphics.text(font, MULTIPLIERS[i], barX + 8, textY, color, true);
+        }
+
+        // Движение ползунка
+        if (isSpinning) {
+            long elapsed = time - spinStartTime;
+            if (elapsed < SPIN_DURATION_MS) {
+                float t = elapsed / (float) SPIN_DURATION_MS;
+                float damping = (1.0f - t) * (1.0f - t);
+                float wave = (float) Math.sin(t * 28.27f) * 0.45f * damping;
+                float approach = 1.0f - damping;
+                pointerY = Math.max(0f, Math.min(1f, 0.5f * (1.0f - approach) + targetPointerY * approach + wave));
+            } else {
+                isSpinning = false;
+                pointerY = targetPointerY;
+                resultDisplayUntil = time + 4500;
+            }
+        }
+
+        int indicatorY = barTop + (int) (pointerY * (barHeight - 4));
+        graphics.fill(barX - 3, indicatorY - 1, barX + 7, indicatorY + 5, 0xFF000000);
+        graphics.fill(barX - 2, indicatorY, barX + 6, indicatorY + 4, 0xFF00F5FF);
+
+        // Кнопка "ОПА"
+        int btnX = panelX + 4;
+        int btnY = panelY + panelH - 24;
+        int btnW = panelW - 8;
+        int btnH = 19;
+        boolean pressed = time < buttonPressUntil;
+        int hoverX = event.getMouseX();
+        int hoverY = event.getMouseY();
+        boolean hovered = hoverX >= btnX && hoverX <= btnX + btnW && hoverY >= btnY && hoverY <= btnY + btnH;
+
+        int drawBtnY = pressed ? btnY + 1 : btnY;
+        if (!pressed) {
+            graphics.fill(btnX, drawBtnY + btnH, btnX + btnW, drawBtnY + btnH + 2, 0xFF1A0526);
+        }
+        graphics.fill(btnX, drawBtnY, btnX + btnW, drawBtnY + btnH, 0xFF000000);
+        int btnFill = isSpinning ? 0xFF3A244A : (hovered ? 0xFFFFAA00 : 0xFFFF7B00);
+        int btnHighlight = isSpinning ? 0xFF56396B : (hovered ? 0xFFFFE066 : 0xFFFFB733);
+
+        graphics.fill(btnX + 1, drawBtnY + 1, btnX + btnW - 1, drawBtnY + btnH - 1, btnFill);
+        graphics.fill(btnX + 1, drawBtnY + 1, btnX + btnW - 1, drawBtnY + 2, btnHighlight);
+
+        String btnLabel = isSpinning ? "..." : "ОПА";
+        int labelColor = isSpinning ? 0xFFB8A3C7 : 0xFFFFFFFF;
+        graphics.text(font, btnLabel, btnX + (btnW - font.width(btnLabel)) / 2, drawBtnY + (btnH - 8) / 2, labelColor, true);
+
+        // Результат в правом верхнем углу экрана
+        if (!isSpinning && lastWonMultiplier >= 0 && time < resultDisplayUntil) {
+            String banner = "x" + lastWonMultiplier;
+            int bannerColor = lastWonMultiplier == 0 ? 0xFFFF3B3B
+                            : (lastWonMultiplier >= 50 ? 0xFFFFD700
+                            : (lastWonMultiplier >= 15 ? 0xFFE040FB : 0xFF00E676));
+            graphics.text(font, banner, screen.width - font.width(banner) - 16, 14, bannerColor, true);
+        }
     }
 }
