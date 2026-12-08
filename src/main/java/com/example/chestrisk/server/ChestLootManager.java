@@ -95,7 +95,7 @@ public class ChestLootManager {
             return;
         }
 
-        LootEconomy.generateDynamicLoot(chest, oldItems, mult, level.getRandom());
+        LootEconomy.generateDynamicLoot(level, chest, oldItems, mult, level.getRandom());
 
         level.addFreshEntity(new FireworkRocketEntity(level, pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5, new ItemStack(Items.FIREWORK_ROCKET)));
         if (mult >= 15) {
