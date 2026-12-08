@@ -206,3 +206,4 @@ else { put(c, new ItemStack(Items.DIAMOND_BLOCK, Math.min(32, 2 + m / 6)), r); p
             )
         ), 4500, TimeUnit.MILLISECONDS);
     }
+}
