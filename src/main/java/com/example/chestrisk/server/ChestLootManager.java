@@ -207,39 +207,41 @@ if (m >= 20) put(c, new ItemStack(Items.DIAMOND, 1 + r.nextInt(3)), r);
 private static boolean itemIsGem(Item it) {
 return it == Items.DIAMOND || it == Items.DIAMOND_BLOCK || it == Items.EMERALD || it == Items.EMERALD_BLOCK;
 }
-private static void spawnHologram(ServerLevel level, BlockPos pos, int mult) {
-String color = switch (mult) {
-case 0 -> "red";
-case 2, 4 -> "green";
-case 8, 15 -> "aqua";
-case 20, 50 -> "light_purple";
-default -> "gold";
-};
-String label = "x" + mult;
-String tag = "chestrisk_" + pos.getX() + "" + pos.getY() + "" + pos.getZ();
-double x = pos.getX() + 0.5;
-double y = pos.getY() + 1.45;
-double z = pos.getZ() + 0.5;
-// В SNBT 26.x текстовый компонент пишется напрямую без внешних одинарных кавычек
-String cmd = String.format(Locale.ROOT,
-"summon minecraft:text_display %.2f %.2f %.2f {billboard:"center",Tags:["%s"],text:{text:"%s",color:"%s",bold:true}}",
-x, y, z, tag, label, color
-);
-level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withSuppressedOutput(), cmd);
-SCHEDULER.schedule(() -> level.getServer().execute(() ->
-level.getServer().getCommands().performPrefixedCommand(
-level.getServer().createCommandSourceStack().withSuppressedOutput(),
-"kill @e[type=minecraft:text_display,tag=" + tag + "]"
-)
-), 4500, TimeUnit.MILLISECONDS);
-}
-private static void put(ChestBlockEntity chest, ItemStack stack, RandomSource rand) {
-for (int attempts = 0; attempts < 27; attempts++) {
-int slot = rand.nextInt(chest.getContainerSize());
-if (chest.getItem(slot).isEmpty()) {
-chest.setItem(slot, stack);
-return;
-}
-}
-}
+    private static void spawnHologram(ServerLevel level, BlockPos pos, int mult) {
+        String color = switch (mult) {
+            case 0 -> "red";
+            case 2, 4 -> "green";
+            case 8, 15 -> "aqua";
+            case 20, 50 -> "light_purple";
+            default -> "gold";
+        };
+        String label = "x" + mult;
+        String tag = "chestrisk_" + pos.getX() + "_" + pos.getY() + "_" + pos.getZ();
+        double x = pos.getX() + 0.5;
+        double y = pos.getY() + 1.45;
+        double z = pos.getZ() + 0.5;
+
+        String cmd = String.format(Locale.ROOT,
+            "summon minecraft:text_display %.2f %.2f %.2f {billboard:\"center\",Tags:[\"%s\"],text:{text:\"%s\",color:\"%s\",bold:true}}",
+            x, y, z, tag, label, color
+        );
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withSuppressedOutput(), cmd);
+
+        SCHEDULER.schedule(() -> level.getServer().execute(() ->
+            level.getServer().getCommands().performPrefixedCommand(
+                level.getServer().createCommandSourceStack().withSuppressedOutput(),
+                "kill @e[type=minecraft:text_display,tag=" + tag + "]"
+            )
+        ), 4500, TimeUnit.MILLISECONDS);
+    }
+
+    private static void put(ChestBlockEntity chest, ItemStack stack, RandomSource rand) {
+        for (int attempts = 0; attempts < 27; attempts++) {
+            int slot = rand.nextInt(chest.getContainerSize());
+            if (chest.getItem(slot).isEmpty()) {
+                chest.setItem(slot, stack);
+                return;
+            }
+        }
+    }
 }
