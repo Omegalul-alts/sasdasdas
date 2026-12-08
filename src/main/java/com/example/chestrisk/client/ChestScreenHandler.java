@@ -4,6 +4,7 @@ import com.example.chestrisk.ChestRiskMod;
 import com.example.chestrisk.network.SpinChestPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -14,8 +15,6 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
-import java.awt.Color;
-
 @EventBusSubscriber(modid = ChestRiskMod.MODID, value = Dist.CLIENT)
 public class ChestScreenHandler {
 
@@ -25,6 +24,7 @@ public class ChestScreenHandler {
     public static boolean isSpinning = false;
     private static long spinStartTime = 0;
     private static final long SPIN_DURATION_MS = 5_000;
+    private static long buttonPressUntil = 0;
 
     private static float pointerY = 0.5f;
     private static float targetPointerY = 0.5f;
@@ -58,19 +58,16 @@ public class ChestScreenHandler {
             int panelX = guiLeft + xSize + 5;
             int panelW = 54;
 
-            ThemedSpinButton multiplyBtn = new ThemedSpinButton(
-                panelX + 3,
-                guiTop + ySize - 23,
-                panelW - 6,
-                19,
-                Component.literal("Умножить"),
-                () -> {
-                    if (!isSpinning && Minecraft.getInstance().hitResult instanceof BlockHitResult hit) {
-                        ClientPacketDistributor.sendToServer(new SpinChestPayload(hit.getBlockPos(), screen.getMenu().containerId));
-                    }
+            // Невидимая кликабельная зона поверх нашей красивой кнопки
+            Button hitZone = Button.builder(Component.empty(), btn -> {
+                if (!isSpinning && Minecraft.getInstance().hitResult instanceof BlockHitResult hit) {
+                    buttonPressUntil = System.currentTimeMillis() + 150;
+                    ClientPacketDistributor.sendToServer(new SpinChestPayload(hit.getBlockPos(), screen.getMenu().containerId));
                 }
-            );
-            event.addListener(multiplyBtn);
+            }).bounds(panelX + 4, guiTop + ySize - 24, panelW - 8, 20).build();
+            hitZone.setAlpha(0.0f);
+
+            event.addListener(hitZone);
         }
     }
 
@@ -90,34 +87,33 @@ public class ChestScreenHandler {
             int panelH = ySize;
             long time = System.currentTimeMillis();
 
-            graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xF024073B);
+            // 1. Строгая чёрная обводка панели + тонкий внутренний блик
+            graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xFF0A0A0D);
+            graphics.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + panelH - 1, 0xFF6A2C91);
 
-            for (int i = 0; i < panelH; i++) {
-                float hue = ((time % 3000L) / 3000f + (i / (float) panelH)) % 1.0f;
-                int rgb = Color.HSBtoRGB(hue, 0.85f, 1.0f);
-                graphics.fill(panelX, panelY + i, panelX + 2, panelY + i + 1, rgb);
-                graphics.fill(panelX + panelW - 2, panelY + i, panelX + panelW, panelY + i + 1, rgb);
-            }
-            for (int i = 0; i < panelW; i++) {
-                float hue = ((time % 3000L) / 3000f + (i / (float) panelW)) % 1.0f;
-                int rgb = Color.HSBtoRGB(hue, 0.85f, 1.0f);
-                graphics.fill(panelX + i, panelY, panelX + i + 1, panelY + 2, rgb);
-                graphics.fill(panelX + i, panelY + panelH - 2, panelX + i + 1, panelY + panelH, rgb);
+            // 2. Яркий цветной градиентный фон внутри панели (от глубокого сине-фиолетового к сочному малиново-пурпурному)
+            int innerH = panelH - 4;
+            for (int y = 0; y < innerH; y++) {
+                float t = y / (float) Math.max(1, innerH - 1);
+                int rowColor = lerpColor(0xFF2B1055, 0xFF751968, t);
+                graphics.fill(panelX + 2, panelY + 2 + y, panelX + panelW - 2, panelY + 3 + y, rowColor);
             }
 
+            // 3. Вертикальная шкала рулетки
             int barX = panelX + 10;
             int barTop = panelY + 9;
-            int barBottom = panelY + panelH - 29;
+            int barBottom = panelY + panelH - 30;
             int barHeight = barBottom - barTop;
-            graphics.fill(barX, barTop, barX + 4, barBottom, 0xFF120220);
+            graphics.fill(barX, barTop, barX + 4, barBottom, 0xCC120624);
 
             for (int i = 0; i < MULTIPLIERS.length; i++) {
                 float ratio = i / (float) (MULTIPLIERS.length - 1);
                 int textY = barTop + (int) (ratio * (barHeight - 8));
-                int color = i == 0 ? 0xFFFFD700 : (i == MULTIPLIERS.length - 1 ? 0xFFFF5555 : 0xFFE6C2FF);
+                int color = i == 0 ? 0xFFFFD700 : (i == MULTIPLIERS.length - 1 ? 0xFFFF6B6B : 0xFFFFFFFF);
                 graphics.text(Minecraft.getInstance().font, MULTIPLIERS[i], barX + 8, textY, color, true);
             }
 
+            // 4. Плавное движение ползунка с остановкой строго на выпавшем X
             if (isSpinning) {
                 long elapsed = time - spinStartTime;
                 if (elapsed < SPIN_DURATION_MS) {
@@ -134,12 +130,46 @@ public class ChestScreenHandler {
             }
 
             int indicatorY = barTop + (int) (pointerY * (barHeight - 4));
-            graphics.fill(barX - 3, indicatorY, barX + 7, indicatorY + 4, 0xFF00F5FF);
+            graphics.fill(barX - 3, indicatorY - 1, barX + 7, indicatorY + 5, 0xFF000000);
+            graphics.fill(barX - 2, indicatorY, barX + 6, indicatorY + 4, 0xFF00F5FF);
 
+            // 5. Яркая заметная кнопка "ОПА" с эффектом нажатия
+            int btnX = panelX + 4;
+            int btnY = panelY + panelH - 24;
+            int btnW = panelW - 8;
+            int btnH = 19;
+            boolean pressed = time < buttonPressUntil;
+            int hoverX = event.getMouseX();
+            int hoverY = event.getMouseY();
+            boolean hovered = hoverX >= btnX && hoverX <= btnX + btnW && hoverY >= btnY && hoverY <= btnY + btnH;
+
+            int drawBtnY = pressed ? btnY + 1 : btnY;
+            if (!pressed) {
+                graphics.fill(btnX, drawBtnY + btnH, btnX + btnW, drawBtnY + btnH + 2, 0xFF1A0526);
+            }
+            // Чёрная обводка кнопки
+            graphics.fill(btnX, drawBtnY, btnX + btnW, drawBtnY + btnH, 0xFF000000);
+            // Яркая заливка кнопки (золотисто-оранжевая / ярко-розовая, чтобы сразу бросалась в глаза)
+            int btnFill = isSpinning
+                ? 0xFF3A244A
+                : (hovered ? 0xFFFFAA00 : 0xFFFF7B00);
+            int btnHighlight = isSpinning
+                ? 0xFF56396B
+                : (hovered ? 0xFFFFE066 : 0xFFFFB733);
+
+            graphics.fill(btnX + 1, drawBtnY + 1, btnX + btnW - 1, drawBtnY + btnH - 1, btnFill);
+            graphics.fill(btnX + 1, drawBtnY + 1, btnX + btnW - 1, drawBtnY + 2, btnHighlight);
+
+            var font = Minecraft.getInstance().font;
+            String btnLabel = isSpinning ? "..." : "ОПА";
+            int labelColor = isSpinning ? 0xFFB8A3C7 : 0xFFFFFFFF;
+            graphics.text(font, btnLabel, btnX + (btnW - font.width(btnLabel)) / 2, drawBtnY + (btnH - 8) / 2, labelColor, true);
+
+            // 6. Градиентный текст выпавшего X в правом верхнем углу экрана
             if (!isSpinning && lastWonMultiplier >= 0 && time < resultDisplayUntil) {
-                String banner = lastWonMultiplier == 0 ? "ВЫПАЛО: x0" : "ВЫПАЛО: x" + lastWonMultiplier + "!";
-                int textWidth = Minecraft.getInstance().font.width(banner);
-                drawGradientText(graphics, banner, screen.width - textWidth - 14, 14, lastWonMultiplier, time);
+                String banner = "x" + lastWonMultiplier;
+                int textWidth = font.width(banner);
+                drawGradientText(graphics, banner, screen.width - textWidth - 16, 14, lastWonMultiplier, time);
             }
         }
     }
@@ -148,15 +178,21 @@ public class ChestScreenHandler {
         var font = Minecraft.getInstance().font;
         int curX = x;
         for (int i = 0; i < text.length(); i++) {
-            float wave = (float) Math.sin((time * 0.006) + i * 0.45) * 0.5f + 0.5f;
-            int c1 = mult == 0 ? 0xFFFF3333 : (mult >= 50 ? 0xFFFFD700 : (mult >= 15 ? 0xFFE040FB : 0xFF00E676));
-            int c2 = mult == 0 ? 0xFF880000 : (mult >= 50 ? 0xFFFFF59D : (mult >= 15 ? 0xFF00E5FF : 0xFFB9F6CA));
-            int r = (int) (((c1 >> 16) & 0xFF) + (((c2 >> 16) & 0xFF) - ((c1 >> 16) & 0xFF)) * wave);
-            int g = (int) (((c1 >> 8) & 0xFF) + (((c2 >> 8) & 0xFF) - ((c1 >> 8) & 0xFF)) * wave);
-            int b = (int) ((c1 & 0xFF) + ((c2 & 0xFF) - (c1 & 0xFF)) * wave);
+            float wave = (float) Math.sin((time * 0.006) + i * 0.6) * 0.5f + 0.5f;
+            int c1 = mult == 0 ? 0xFFFF3B3B : (mult >= 50 ? 0xFFFFD700 : (mult >= 15 ? 0xFFE040FB : 0xFF00E676));
+            int c2 = mult == 0 ? 0xFF990000 : (mult >= 50 ? 0xFFFFF59D : (mult >= 15 ? 0xFF00E5FF : 0xFFB9F6CA));
             String s = String.valueOf(text.charAt(i));
-            graphics.text(font, s, curX, y, 0xFF000000 | (r << 16) | (g << 8) | b, true);
+            graphics.text(font, s, curX, y, lerpColor(c1, c2, wave), true);
             curX += font.width(s);
         }
+    }
+
+    private static int lerpColor(int c1, int c2, float t) {
+        int r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
+        int r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF;
+        int r = (int) (r1 + (r2 - r1) * t);
+        int g = (int) (g1 + (g2 - g1) * t);
+        int b = (int) (b1 + (b2 - b1) * t);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 }
