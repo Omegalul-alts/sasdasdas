@@ -206,4 +206,14 @@ else { put(c, new ItemStack(Items.DIAMOND_BLOCK, Math.min(32, 2 + m / 6)), r); p
             )
         ), 4500, TimeUnit.MILLISECONDS);
     }
+
+    private static void put(ChestBlockEntity chest, ItemStack stack, RandomSource rand) {
+        for (int attempts = 0; attempts < 27; attempts++) {
+            int slot = rand.nextInt(chest.getContainerSize());
+            if (chest.getItem(slot).isEmpty()) {
+                chest.setItem(slot, stack);
+                return;
+            }
+        }
+    }
 }
