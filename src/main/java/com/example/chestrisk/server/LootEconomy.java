@@ -14,106 +14,138 @@ import java.util.Set;
 
 public class LootEconomy {
 
-    // Тиры наград от 1 (базовый) до 6 (легендарный)
-    private static final Item[][] TIERS = {
-        // Tier 1: Базовые ресурсы и простая еда
-        {Items.OAK_LOG, Items.STONE_BRICKS, Items.COAL, Items.COPPER_INGOT, Items.COOKED_BEEF, Items.BREAD, Items.TORCH, Items.BONE_MEAL, Items.ARROW},
-        // Tier 2: Железо, редстоун, фермерство, сытная еда
-        {Items.IRON_INGOT, Items.GOLD_INGOT, Items.REDSTONE, Items.LAPIS_LAZULI, Items.GOLDEN_CARROT, Items.COOKED_PORKCHOP, Items.SLIME_BALL, Items.EXPERIENCE_BOTTLE},
-        // Tier 3: Железные блоки, снаряжение, обсидиан, жемчуг
-        {Items.IRON_BLOCK, Items.GOLD_BLOCK, Items.OBSIDIAN, Items.ENDER_PEARL, Items.BLAZE_ROD, Items.TNT, Items.IRON_PICKAXE, Items.IRON_SWORD, Items.DIAMOND},
-        // Tier 4: Алмазы, золотые яблоки, алмазное снаряжение
-        {Items.DIAMOND, Items.EMERALD, Items.GOLDEN_APPLE, Items.DIAMOND_SWORD, Items.DIAMOND_PICKAXE, Items.DIAMOND_CHESTPLATE, Items.ENCHANTING_TABLE, Items.ANVIL},
-        // Tier 5: Алмазные блоки, древние обломки, незерит, шалкеры
-        {Items.DIAMOND_BLOCK, Items.EMERALD_BLOCK, Items.ANCIENT_DEBRIS, Items.NETHERITE_INGOT, Items.SHULKER_BOX, Items.NETHERITE_SWORD, Items.NETHERITE_PICKAXE},
-        // Tier 6: Эндгейм джекпот
-        {Items.NETHERITE_BLOCK, Items.ENCHANTED_GOLDEN_APPLE, Items.TOTEM_OF_UNDYING, Items.ELYTRA, Items.BEACON, Items.NETHER_STAR, Items.NETHERITE_CHESTPLATE}
-    };
+    private record RewardEntry(Item item, int price, int maxBatch) {}
+
+    private static final List<RewardEntry> CATALOG = List.of(
+        // Базовые (цена 2 - 12)
+        new RewardEntry(Items.OAK_LOG, 3, 24),
+        new RewardEntry(Items.STONE_BRICKS, 2, 24),
+        new RewardEntry(Items.COAL, 4, 20),
+        new RewardEntry(Items.COPPER_INGOT, 4, 20),
+        new RewardEntry(Items.COOKED_BEEF, 5, 16),
+        new RewardEntry(Items.ARROW, 3, 24),
+        new RewardEntry(Items.EXPERIENCE_BOTTLE, 10, 20),
+        // Средние (цена 14 - 45)
+        new RewardEntry(Items.IRON_INGOT, 15, 20),
+        new RewardEntry(Items.GOLD_INGOT, 18, 16),
+        new RewardEntry(Items.GOLDEN_CARROT, 16, 16),
+        new RewardEntry(Items.REDSTONE, 12, 20),
+        new RewardEntry(Items.LAPIS_LAZULI, 12, 20),
+        new RewardEntry(Items.OBSIDIAN, 25, 12),
+        new RewardEntry(Items.ENDER_PEARL, 30, 6),
+        new RewardEntry(Items.BLAZE_ROD, 35, 8),
+        // Ценные (цена 85 - 260)
+        new RewardEntry(Items.DIAMOND, 90, 12),
+        new RewardEntry(Items.EMERALD, 75, 12),
+        new RewardEntry(Items.IRON_BLOCK, 135, 10),
+        new RewardEntry(Items.GOLD_BLOCK, 160, 10),
+        new RewardEntry(Items.GOLDEN_APPLE, 120, 6),
+        new RewardEntry(Items.DIAMOND_SWORD, 190, 1),
+        new RewardEntry(Items.DIAMOND_PICKAXE, 260, 1),
+        new RewardEntry(Items.DIAMOND_CHESTPLATE, 450, 1),
+        // Эпические и Эндгейм (цена 400 - 15500)
+        new RewardEntry(Items.ANCIENT_DEBRIS, 420, 6),
+        new RewardEntry(Items.DIAMOND_BLOCK, 810, 6),
+        new RewardEntry(Items.SHULKER_BOX, 650, 2),
+        new RewardEntry(Items.TOTEM_OF_UNDYING, 900, 1),
+        new RewardEntry(Items.ENCHANTED_GOLDEN_APPLE, 1400, 4),
+        new RewardEntry(Items.NETHERITE_INGOT, 1750, 5),
+        new RewardEntry(Items.ELYTRA, 2200, 1),
+        new RewardEntry(Items.BEACON, 3200, 1),
+        new RewardEntry(Items.NETHER_STAR, 2800, 2),
+        new RewardEntry(Items.NETHERITE_CHESTPLATE, 2600, 1),
+        new RewardEntry(Items.NETHERITE_SWORD, 2100, 1),
+        new RewardEntry(Items.NETHERITE_BLOCK, 15500, 2)
+    );
 
     public static int evaluateBet(List<ItemStack> items) {
         int total = 0;
         for (ItemStack s : items) {
-            total += getItemValue(s) * s.getCount();
+            total += getItemPrice(s) * s.getCount();
         }
-        return Math.max(2, total);
+        return Math.max(4, total);
     }
 
-    private static int getItemValue(ItemStack s) {
+    private static int getItemPrice(ItemStack s) {
         Item it = s.getItem();
-        if (it == Items.NETHERITE_BLOCK || it == Items.NETHER_STAR || it == Items.ELYTRA || it == Items.BEACON) return 800;
-        if (it == Items.NETHERITE_INGOT || it == Items.ENCHANTED_GOLDEN_APPLE || it == Items.TOTEM_OF_UNDYING || s.toString().contains("netherite")) return 350;
-        if (it == Items.DIAMOND_BLOCK || it == Items.ANCIENT_DEBRIS || it == Items.EMERALD_BLOCK) return 220;
-        if (it == Items.DIAMOND || it == Items.GOLDEN_APPLE || s.toString().contains("diamond")) return 85;
-        if (it == Items.IRON_BLOCK || it == Items.GOLD_BLOCK || it == Items.EMERALD || it == Items.ENDER_PEARL || it == Items.BLAZE_ROD) return 35;
-        if (it == Items.IRON_INGOT || it == Items.GOLD_INGOT || it == Items.GOLDEN_CARROT || s.toString().contains("iron")) return 14;
-        if (it == Items.COAL || it == Items.COPPER_INGOT || it == Items.REDSTONE || it == Items.LAPIS_LAZULI || s.is(ItemTags.LOGS)) return 6;
+        if (it == Items.NETHERITE_BLOCK) return 15500;
+        if (it == Items.BEACON || it == Items.NETHER_STAR) return 3000;
+        if (it == Items.ELYTRA) return 2200;
+        if (it == Items.NETHERITE_INGOT || s.toString().contains("netherite")) return 1800;
+        if (it == Items.ENCHANTED_GOLDEN_APPLE) return 1400;
+        if (it == Items.TOTEM_OF_UNDYING) return 900;
+        if (it == Items.DIAMOND_BLOCK) return 810;
+        if (it == Items.ANCIENT_DEBRIS) return 420;
+        if (it == Items.DIAMOND || s.toString().contains("diamond")) return 90;
+        if (it == Items.GOLDEN_APPLE) return 120;
+        if (it == Items.IRON_BLOCK || it == Items.GOLD_BLOCK) return 140;
+        if (it == Items.EMERALD) return 75;
+        if (it == Items.IRON_INGOT || it == Items.GOLD_INGOT || s.toString().contains("iron")) return 15;
+        if (it == Items.COAL || it == Items.COPPER_INGOT || s.is(ItemTags.LOGS)) return 5;
         return 2;
     }
 
     public static void generateDynamicLoot(ChestBlockEntity chest, List<ItemStack> oldItems, int mult, RandomSource rand) {
         int betValue = evaluateBet(oldItems);
-        // Фактор удачи: от 0.65 (чуть хуже ожидания) до 1.65 (сильный прок)
-        double luck = 0.65 + rand.nextDouble() * 1.0;
-        double targetBudget = betValue * (mult * 0.65) * luck;
+        double luck = 0.8 + rand.nextDouble() * 0.5;
+        long budget = Math.round(betValue * (double) mult * luck);
 
-        // Определяем центральный тир награды по итоговому бюджету
-        int centerTier = 0;
-        if (targetBudget >= 2500) centerTier = 5;
-        else if (targetBudget >= 800) centerTier = 4;
-        else if (targetBudget >= 220) centerTier = 3;
-        else if (targetBudget >= 65) centerTier = 2;
-        else if (targetBudget >= 18) centerTier = 1;
+        // Целевое количество слотов строго от 4 до 20
+        int targetSlots = 4 + rand.nextInt(17);
 
-        // Случайное количество слотов (от 1 до 7 в зависимости от X и рандома)
-        int maxSlots = Math.min(8, 1 + (mult / 10) + rand.nextInt(4));
-        int slotCount = Math.max(1, 1 + rand.nextInt(maxSlots));
+        Set<Item> usedUnique = new HashSet<>();
+        int filledSlots = 0;
+        int safety = 0;
 
-        Set<Item> usedUniqueItems = new HashSet<>();
+        while (filledSlots < targetSlots && safety < 100) {
+            safety++;
+            int slotsLeft = targetSlots - filledSlots;
+            // Делим оставшийся бюджет на оставшиеся слоты, чтобы хватило на все 4..20 слотов
+            long sliceBudget = Math.max(2, budget / slotsLeft);
+            long minPrice = Math.max(2, sliceBudget / 4);
 
-        // С вероятностью 45% оставляем часть умноженного исходного предмета (если он стакается)
-        List<ItemStack> stackableOriginals = new ArrayList<>();
-        for (ItemStack st : oldItems) {
-            if (st.getMaxStackSize() > 1) stackableOriginals.add(st);
-        }
-        if (!stackableOriginals.isEmpty() && rand.nextFloat() < 0.45f) {
-            ItemStack picked = stackableOriginals.get(rand.nextInt(stackableOriginals.size())).copy();
-            int randomCount = Math.min(64, Math.max(1, (int) (picked.getCount() * (0.5 + rand.nextDouble() * (mult * 0.4)))));
-            picked.setCount(randomCount);
-            putRandomSlot(chest, picked, rand);
-            slotCount = Math.max(0, slotCount - 1);
-        }
+            List<RewardEntry> candidates = new ArrayList<>();
+            for (RewardEntry entry : CATALOG) {
+                if (entry.price <= Math.max(sliceBudget, 5) && entry.price >= minPrice) {
+                    if (entry.item.getDefaultMaxStackSize() == 1 && usedUnique.contains(entry.item)) continue;
+                    candidates.add(entry);
+                }
+            }
+            if (candidates.isEmpty()) {
+                for (RewardEntry entry : CATALOG) {
+                    if (entry.price <= Math.max(sliceBudget, 10)) {
+                        if (entry.item.getDefaultMaxStackSize() == 1 && usedUnique.contains(entry.item)) continue;
+                        candidates.add(entry);
+                    }
+                }
+            }
+            if (candidates.isEmpty()) break;
 
-        // Генерируем разнообразные предметы вокруг целевого тира (может выпасть и тир ниже, и тир выше!)
-        for (int i = 0; i < slotCount; i++) {
-            int tierOffset = rand.nextInt(3) - 1; // -1 (чуть проще), 0 (равный по ценности), +1 (круче!)
-            int chosenTier = Math.max(0, Math.min(TIERS.length - 1, centerTier + tierOffset));
-            Item[] pool = TIERS[chosenTier];
-            Item rewardItem = pool[rand.nextInt(pool.length)];
+            RewardEntry chosen = candidates.get(rand.nextInt(candidates.size()));
+            int maxAffordable = (int) Math.max(1, Math.min(chosen.maxBatch, sliceBudget / chosen.price));
+            int count = chosen.item.getDefaultMaxStackSize() == 1
+                ? 1
+                : Math.max(1, 1 + rand.nextInt(maxAffordable));
 
-            ItemStack stack = new ItemStack(rewardItem);
-            if (stack.getMaxStackSize() == 1) {
-                // Нестакаемые предметы (мечи, броня, элитры, тотемы) всегда по 1 шт. и без дублей
-                if (usedUniqueItems.contains(rewardItem)) continue;
-                usedUniqueItems.add(rewardItem);
-                putRandomSlot(chest, stack, rand);
-            } else {
-                // Случайное, нешаблонное количество в зависимости от ценности предмета и X
-                int maxAllowed = (chosenTier >= 4) ? Math.min(16, 1 + rand.nextInt(2 + mult / 15))
-                               : (chosenTier == 3) ? Math.min(32, 1 + rand.nextInt(4 + mult / 4))
-                               : Math.min(64, 1 + rand.nextInt(8 + mult * 2));
-                stack.setCount(Math.max(1, maxAllowed));
-                putRandomSlot(chest, stack, rand);
+            ItemStack stack = new ItemStack(chosen.item, count);
+            if (putRandomSlot(chest, stack, rand)) {
+                budget = Math.max(0, budget - (long) chosen.price * count);
+                filledSlots++;
+                if (chosen.item.getDefaultMaxStackSize() == 1) {
+                    usedUnique.add(chosen.item);
+                }
             }
         }
     }
 
-    private static void putRandomSlot(ChestBlockEntity chest, ItemStack stack, RandomSource rand) {
+    private static boolean putRandomSlot(ChestBlockEntity chest, ItemStack stack, RandomSource rand) {
         for (int attempts = 0; attempts < 27; attempts++) {
             int slot = rand.nextInt(chest.getContainerSize());
             if (chest.getItem(slot).isEmpty()) {
                 chest.setItem(slot, stack);
-                return;
+                return true;
             }
         }
+        return false;
     }
 }
